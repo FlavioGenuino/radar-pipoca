@@ -406,8 +406,8 @@ function rankScreen() {
   ${chips('type', [['all','Tudo'],['movie','Filmes'],['tv','Séries']])}
   ${chips('plat', [['','Todas as plataformas'], ...PLATS.map(p => [p.id,p.name])])}
   ${notice ? `<p class="note">${notice}</p>` : ''}
-  <div class="grid">${ranking.map((x,i) => tile(x,i+1)).join('')}</div>
-  ${extra.length ? `<h2>Também populares em ${esc(PLATS.find(p => p.id === ui.plat)?.name)}</h2><div class="grid">${extra.map(x => tile(x)).join('')}</div>` : ''}
+  ${extra.length ? `<p class="dim" style="margin-top:14px">Ranking da ${esc(PLATS.find(p => p.id === ui.plat)?.name)}: ${ranking.length ? `do 1 ao ${ranking.length}, em alta na semana; depois, por popularidade.` : 'nenhum título dela está entre os em alta da semana, então a ordem é por popularidade.'}</p>` : ''}
+  <div class="grid">${[...ranking, ...extra].map((x,i) => tile(x,i+1)).join('')}</div>
   ${status ? `<p class="dim">${status}</p>` : !ranking.length && !extra.length && !notice ? '<p class="dim">Nenhum título com esses filtros. Tente outra plataforma.</p>' : ''}`}`;
 }
 function searchResults() {
