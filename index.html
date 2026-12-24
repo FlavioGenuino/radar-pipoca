@@ -41,7 +41,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
 .detail{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);gap:20px;margin-top:16px;align-items:start}
 @media(max-width:560px){.detail{grid-template-columns:1fr}.detail>.cover{width:190px}}
 details{background:var(--card);border-radius:10px;margin-bottom:8px;padding:0 14px}
-summary{cursor:pointer;padding:12px 0;font-weight:700}
+summary{cursor:pointer;padding:12px 0;font-weight:700}summary .logo{vertical-align:middle;margin:0 4px}
+h3{font:400 22px/1.2 var(--display);letter-spacing:.03em;margin-top:8px}details[data-alltime] .grid{margin:10px 0 16px}
 label.ep{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--ok);flex:none}
 
@@ -421,6 +422,36 @@ async function loadLogos() {
     if (!current && ui.tab === 'rank') render();
   } catch {}   // sem os logotipos, ficam os ícones desenhados
 }
+// de todos os tempos: os mais votados no TMDB entre o que a plataforma tem hoje
+const allTime = {}, openPlats = new Set();
+async function loadAllTime(id) {
+  const p = PLATS.find(x => x.id === id);
+  if (!apiKey || !p || (allTime[id] && !allTime[id].error)) return;
+  const box = allTime[id] = { loading: true };
+  try {
+    for (const type of ['movie','tv']) {
+      const res = await api('/discover/' + type, { watch_region:'BR', with_watch_monetization_types:'flatrate', with_watch_providers:p.tmdb, sort_by:'vote_count.desc' });
+      const full = await Promise.all(res.results.slice(0,14).map(x => details(type, x.id).catch(() => null)));
+      box[type] = full.filter(x => x?.providers.some(q => q.id === id)).slice(0,10);
+    }
+  } catch (e) { box.error = e.message; }
+  box.loading = false;
+  if (allTime[id] === box && !current && ui.tab === 'rank') render();
+}
+function allTimeSection() {
+  const list = PLATS.filter(p => !ui.plat || p.id === ui.plat);
+  const types = [['movie','Filmes'],['tv','Séries']].filter(([t]) => ui.type === 'all' || ui.type === t);
+  const body = p => {
+    const box = allTime[p.id];
+    if (box?.error) return `<p class="dim">Não deu para buscar (${esc(box.error)}). Feche e abra de novo.</p>`;
+    if (!box || box.loading) return '<p class="dim">Carregando…</p>';
+    return types.map(([t,label]) => `<h3>${label}</h3>${box[t].length ? `<div class="grid">${box[t].map((x,i) => tile(x,i+1)).join('')}</div>` : '<p class="dim">Nenhum título encontrado.</p>'}`).join('');
+  };
+  return `<h2>🏆 De todos os tempos</h2>
+  ${apiKey ? `<p class="dim" style="margin-bottom:10px">Os mais votados no TMDB entre os títulos que cada plataforma tem hoje. Toque em uma plataforma.</p>
+    ${list.map(p => `<details data-alltime="${p.id}" ${openPlats.has(p.id) ? 'open' : ''}><summary>${logo({ ...p, logo: platLogos[p.id] })} ${esc(p.name)}</summary>${openPlats.has(p.id) ? body(p) : ''}</details>`).join('')}`
+  : '<p class="note">Este ranking precisa dos dados reais. Cole sua chave do TMDB em Ajustes.</p>'}`;
+}
 function rankScreen() {
   return `<h1>Radar <span>Pipoca</span></h1>
   ${apiKey ? '' : '<p class="note">Demonstração: as posições no ranking são exemplos e as capas são desenhadas. A disponibilidade nas plataformas pode ter mudado. Para ver dados reais, abra Ajustes.</p>'}
@@ -431,7 +462,8 @@ function rankScreen() {
   ${notice ? `<p class="note">${notice}</p>` : ''}
   ${extra.length ? `<p class="dim" style="margin-top:14px">Ranking da ${esc(PLATS.find(p => p.id === ui.plat)?.name)}: ${ranking.length ? `do 1 ao ${ranking.length}, em alta na semana; depois, por popularidade.` : 'nenhum título dela está entre os em alta da semana, então a ordem é por popularidade.'}</p>` : ''}
   <div class="grid">${[...ranking, ...extra].map((x,i) => tile(x,i+1)).join('')}</div>
-  ${status ? `<p class="dim">${status}</p>` : !ranking.length && !extra.length && !notice ? '<p class="dim">Nenhum título com esses filtros. Tente outra plataforma.</p>' : ''}`}`;
+  ${status ? `<p class="dim">${status}</p>` : !ranking.length && !extra.length && !notice ? '<p class="dim">Nenhum título com esses filtros. Tente outra plataforma.</p>' : ''}
+  ${allTimeSection()}`}`;
 }
 function searchResults() {
   return `<div class="row"><button data-act="nosearch">← Voltar ao ranking</button></div>
@@ -550,7 +582,7 @@ document.addEventListener('click', ev => {
   if (d.open) location.hash = d.open;
   else if ('back' in d) { history.replaceState(null, '', location.pathname + location.search); route(); }
   else if (d.tab) { if (ui.tab === 'alerts' && d.tab !== 'alerts') { alerts.forEach(a => a.isNew = false); save('rp.alerts', alerts); } ui.tab = d.tab; current = null; history.replaceState(null, '', location.pathname + location.search); render(); scrollTo(0,0); if (d.tab === 'recs') loadRecs(); }
-  else if (d.f) { ui[d.f] = d.v; refresh(); }
+  else if (d.f) { ui[d.f] = d.v; if (d.f === 'plat' && d.v) openPlats.add(d.v); refresh(); }
   else if (d.all) {
     const s = current.seasons.find(s => s.n === +d.all), nums = Array.from({length:s.count}, (_,i) => i+1);
     setEpisodes(current, s.n, nums, !nums.every(i => lib[keyOf(current)]?.eps[`${s.n}-${i}`]));
@@ -570,7 +602,7 @@ document.addEventListener('click', ev => {
   }
   else if (d.act === 'want') toggleWant(current);
   else if (d.act === 'watched') toggleWatched(current);
-  else if (d.act === 'key') { apiKey = $('#key').value.trim(); save('rp.key', apiKey); ui.tab = 'rank'; results = null; query = ''; platLogos = {}; loadLogos(); refresh(); checkAlerts(); }
+  else if (d.act === 'key') { apiKey = $('#key').value.trim(); save('rp.key', apiKey); ui.tab = 'rank'; results = null; query = ''; platLogos = {}; for (const k in allTime) delete allTime[k]; loadLogos(); refresh(); checkAlerts(); }
   else if (d.act === 'copy') { $('#backup').select(); navigator.clipboard?.writeText($('#backup').value).then(() => $('#msg').textContent = 'Copiado.').catch(() => $('#msg').textContent = 'Copie o texto selecionado.'); }
   else if (d.act === 'restore') {
     try {
@@ -594,6 +626,13 @@ document.addEventListener('change', ev => {
 });
 // guarda quais temporadas estão abertas e busca os nomes dos episódios
 document.addEventListener('toggle', async ev => {
+  const plat = ev.target.dataset?.alltime;
+  if (plat) {
+    if (ev.target.open === openPlats.has(plat)) { if (ev.target.open) loadAllTime(plat); return; }
+    ev.target.open ? openPlats.add(plat) : openPlats.delete(plat);
+    if (ev.target.open) loadAllTime(plat);
+    return render();
+  }
   const n = +ev.target.dataset?.season; if (!n) return;
   ev.target.open ? open.add(n) : open.delete(n);
   const x = current, k = `s-${x?.id}-${n}`;
