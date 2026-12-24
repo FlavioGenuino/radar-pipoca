@@ -51,6 +51,7 @@ nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px
 nav button{flex:1;max-width:180px;background:none;border:0;font-size:13px;padding:10px 2px}
 nav button[aria-current=page]{color:var(--pop);font-weight:700;background:var(--bg)}
 a{color:var(--pop)}
+.btn{display:inline-block;text-decoration:none;border:1px solid var(--pop);border-radius:999px;padding:7px 14px}
 .search{display:flex;gap:8px;margin-top:12px}.search input{margin:0;min-width:0;flex:1}
 .alert{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border-radius:10px;margin-bottom:8px;padding:10px 14px}
 .alert .cover{width:44px;flex:none}.alert .cover b{display:none}
@@ -139,17 +140,23 @@ function providersOf(d) {
   }
   return [...found.values()];
 }
+// escolhe o vídeo do YouTube: trailer antes de teaser, português antes de inglês, oficial primeiro
+function trailerOf(d) {
+  const rank = v => (v.type === 'Trailer' ? 4 : 0) + (v.iso_639_1 === 'pt' ? 2 : 0) + (v.official ? 1 : 0);
+  return (d.videos?.results || []).filter(v => v.site === 'YouTube' && /Trailer|Teaser/.test(v.type) && /^[\w-]+$/.test(v.key))
+    .sort((a,b) => rank(b) - rank(a))[0]?.key || '';
+}
 async function details(type, id) {
   const key = type + '-' + id;
   if (cache[key]) return cache[key];
-  const d = await api(`/${type}/${id}`, { append_to_response: 'watch/providers' });
+  const d = await api(`/${type}/${id}`, { append_to_response: 'watch/providers,videos', include_video_language: 'pt,en,null' });
   const last = d.last_episode_to_air;
   const seasons = (d.seasons || []).filter(s => s.season_number > 0).map(s => ({
     n: s.season_number,
     count: !last || s.season_number > last.season_number ? 0 : s.season_number === last.season_number ? last.episode_number : s.episode_count
   })).filter(s => s.count > 0);
   return cache[key] = { id: d.id, type, title: d.title || d.name, year: +(d.release_date || d.first_air_date || '').slice(0,4) || '',
-    poster: d.poster_path, text: d.overview, score: d.vote_average, popularity: d.popularity, providers: providersOf(d), seasons };
+    poster: d.poster_path, text: d.overview, score: d.vote_average, popularity: d.popularity, providers: providersOf(d), seasons, trailer: trailerOf(d) };
 }
 async function fetchRanking() {
   const types = ui.type === 'all' ? ['movie','tv'] : [ui.type];
@@ -337,6 +344,11 @@ function listScreen(kind) {
     ${later.length ? '<h2>Na fila</h2>' + grid(later) : ''}
     ${all.length ? '' : '<p class="note">Sua fila está vazia. Toque em uma capa no Ranking e escolha “Quero ver”.</p>'}`;
 }
+function trailerLink(x) {
+  const url = x.trailer ? 'https://www.youtube.com/watch?v=' + encodeURIComponent(x.trailer)
+    : 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${x.title} ${x.year} trailer`);
+  return `<a class="btn" href="${url}" target="_blank" rel="noopener">▶ ${x.trailer ? 'Ver trailer' : 'Procurar trailer'} no YouTube</a>`;
+}
 function detailScreen(x) {
   const e = lib[keyOf(x)], total = aired(x), n = x.type === 'tv' ? seen(x) : 0;
   return `<div class="row"><button data-back>← Voltar</button></div>
@@ -345,6 +357,7 @@ function detailScreen(x) {
       <p class="dim">${x.type === 'tv' ? 'Série' : 'Filme'} · ${x.year}${x.score ? ' · ★ ' + x.score.toFixed(1) + ' no TMDB' : ''}</p>
       <div class="row">${x.providers.map(logo).join('') || '<span class="dim">Sem assinatura disponível no Brasil agora</span>'}</div>
       <p style="margin-top:14px;max-width:65ch">${esc(x.text) || 'Sem resumo em português.'}</p>
+      <div class="row">${trailerLink(x)}</div>
       <div class="row">
         <button data-act="want" aria-pressed="${e?.status === 'want'}">${e?.status === 'want' ? '✓ Na lista Quero ver' : '+ Quero ver'}</button>
         <button data-act="watched" aria-pressed="${e?.status === 'watched'}">${e?.status === 'watched' ? '✓ Assistido' : 'Já assisti'}</button>
