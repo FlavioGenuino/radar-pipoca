@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Radar Pipoca</title>
+<meta name="claude:search" content="Aplicativo em português para ver rankings de filmes e séries de streaming, montar uma lista Quero Ver, marcar episódios assistidos e guardar o histórico. Tela escura com capas numeradas. Parecido com JustWatch e TV Time.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#15111c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* layout: cabeçalho, filtros, grade de capas numeradas, barra de navegação embaixo */
+:root{color-scheme:dark;--bg:#15111c;--card:#221c2e;--line:#362e47;--ink:#f4efe6;--dim:#a79fb8;--pop:#ffc53d;--ok:#4fd19b;
+--display:'Bebas Neue',Impact,sans-serif;--body:'Figtree',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.wrap{max-width:1040px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px 16px}
+h1,h2{font-family:var(--display);font-weight:400;letter-spacing:.03em;text-wrap:balance;line-height:1.05}
+h1{font-size:40px}h1 span{color:var(--pop)}h2{font-size:28px;margin:24px 0 12px}
+button{font:inherit;color:inherit;cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 14px}
+button[aria-pressed=true]{background:var(--pop);border-color:var(--pop);color:#1a1300;font-weight:700}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--pop);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.note{background:var(--card);border-left:4px solid var(--pop);padding:10px 14px;border-radius:8px;margin-top:12px;font-size:14px}
+.chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.chips button{flex:none;font-size:14px}
+.dim{color:var(--dim);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:20px 14px;margin-top:20px}
+.tile{background:none;border:0;border-radius:10px;padding:0;text-align:left;min-width:0}
+.cover{position:relative;aspect-ratio:2/3;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center;border:1px solid var(--line)}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cover b{font:400 28px/1.05 var(--display);padding:10px;color:#fff}
+.rank{position:absolute;left:0;bottom:0;background:var(--bg);border-top-right-radius:10px;font:400 36px/1 var(--display);color:var(--pop);padding:6px 10px 0}
+.tile strong{display:block;font-size:14px;line-height:1.3;margin:6px 0 4px}
+.meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px;color:var(--dim)}
+.logo{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;font:700 10px/1 var(--body);color:#fff;overflow:hidden;flex:none}
+.logo img{width:100%;height:100%}
+.bar{height:6px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--ok)}
+.detail{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);gap:20px;margin-top:16px;align-items:start}
+@media(max-width:560px){.detail{grid-template-columns:1fr}.detail>.cover{width:190px}}
+details{background:var(--card);border-radius:10px;margin-bottom:8px;padding:0 14px}
+summary{cursor:pointer;padding:12px 0;font-weight:700}
+label.ep{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--ok);flex:none}
+input[type=text],input[type=search],textarea{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:180px;background:none;border:0;font-size:13px;padding:10px 2px}
+nav button[aria-current=page]{color:var(--pop);font-weight:700;background:var(--bg)}
+a{color:var(--pop)}
+.search{display:flex;gap:8px;margin-top:12px}.search input{margin:0;min-width:0;flex:1}
+.alert{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border-radius:10px;margin-bottom:8px;padding:10px 14px}
+.alert .cover{width:44px;flex:none}.alert .cover b{display:none}
+.alert.new{border-color:var(--pop)}
+</style>
+</head>
+<body>
+<main class="wrap" id="app"></main>
+<nav id="nav"></nav>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+
+let lib = load('rp.lib', {});           // o que a pessoa marcou
+let apiKey = load('rp.key', '');
+let ui = { list: 'trend', type: 'all', plat: '', tab: 'rank' };
+let ranking = [], status = '', notice = '';
+let query = '', results = null, searching = '';
+let alerts = load('rp.alerts', []), checking = '';
+let alertsOn = load('rp.alertsOn', true);
+const cache = {};
+
+/* ---------- plataformas ---------- */
+const PLATS = [
+  ['netflix','Netflix',/netflix/i,8,'N','#b20710'],
+  ['prime','Prime Video',/prime video/i,119,'pv','#0b79c1'],
+  ['disney','Disney+',/disney/i,337,'D+','#14489c'],
+  ['max','HBO Max',/max\b/i,1899,'max','#4b22c9'],
+  ['apple','Apple TV',/apple tv/i,350,'tv','#3a3a3c'],
+  ['globo','Globoplay',/globoplay/i,307,'gp','#e5431a'],
+  ['paramount','Paramount+',/paramount/i,531,'P+','#0057d9']
+].map(([id,name,re,tmdb,short,color]) => ({id,name,re,tmdb,short,color}));
+const logo = p => {
+  const m = PLATS.find(x => x.id === p.id);
+  const inner = p.logo ? `<img src="https://image.tmdb.org/t/p/w92${esc(p.logo)}" alt="">` : esc(m ? m.short : p.name.slice(0,2));
+  return `<span class="logo" style="background:${m ? m.color : '#555'}" role="img" aria-label="${esc(p.name)}" title="${esc(p.name)}">${inner}</span>`;
+};
+
+/* ---------- catálogo de demonstração ---------- */
+const D = (n, type, title, year, plat, eps, text) => {
+  const p = PLATS.find(x => x.id === plat);
+  return { id:'d'+n, type, title, year, text, providers:[{id:p.id,name:p.name}],
+    seasons: eps.map((c,i) => ({n:i+1, count:c})) };
+};
+const DEMO = [
+  D(1,'tv','Stranger Things',2016,'netflix',[8,9,8,9,8],'O sumiço de um menino em Hawkins revela experimentos secretos, uma garota com poderes e um mundo invertido.'),
+  D(2,'movie','Guerreiras do K-Pop',2025,'netflix',[],'Um trio de estrelas do K-pop caça demônios em segredo e enfrenta uma boy band rival que não é o que parece.'),
+  D(3,'tv','The Boys',2019,'prime',[8,8,8,8,8],'Um grupo de pessoas comuns decide enfrentar super-heróis corruptos protegidos por uma corporação.'),
+  D(4,'tv','Ruptura',2022,'apple',[9,10],'Funcionários passam por um procedimento que separa as memórias do trabalho das da vida pessoal.'),
+  D(5,'movie','Duna: Parte 2',2024,'max',[],'Paul Atreides se une aos Fremen para vingar a família e tenta evitar um futuro terrível que só ele enxerga.'),
+  D(6,'tv','Round 6',2021,'netflix',[9,7,6],'Pessoas endividadas disputam brincadeiras infantis mortais por um prêmio milionário.'),
+  D(7,'tv','The Last of Us',2023,'max',[9,7],'Vinte anos após uma pandemia, um contrabandista escolta uma adolescente por um país devastado.'),
+  D(8,'movie','Divertida Mente 2',2024,'disney',[],'Riley chega à adolescência e a Ansiedade assume o comando das emoções.'),
+  D(9,'tv','O Urso',2022,'disney',[8,10,10],'Um chef premiado volta a Chicago para salvar a lanchonete da família.'),
+  D(10,'tv','Fallout',2024,'prime',[8,8],'Uma jovem deixa o abrigo subterrâneo e encontra o mundo em ruínas depois da guerra nuclear.'),
+  D(11,'movie','Deadpool & Wolverine',2024,'disney',[],'Deadpool arrasta um Wolverine relutante para salvar o universo dele.'),
+  D(12,'tv','Wandinha',2022,'netflix',[8,8],'Wandinha Addams investiga crimes e mistérios na escola Nunca Mais.'),
+  D(13,'movie','Frankenstein',2025,'netflix',[],'A versão de Guillermo del Toro para o cientista que cria um ser e precisa encarar as consequências.'),
+  D(14,'tv','Xógum',2024,'disney',[10],'Um navegador inglês chega ao Japão feudal e se envolve na disputa pelo poder.'),
+  D(15,'movie','Assassinos da Lua das Flores',2023,'apple',[],'Assassinatos atingem o povo Osage depois da descoberta de petróleo em suas terras.'),
+  D(16,'tv','Adolescência',2025,'netflix',[4],'Um garoto de 13 anos é preso, acusado de matar uma colega, e a família tenta entender por quê.')
+];
+const DEMO_ORDER = { trend:[0,1,11,6,2,3,15,12,9,5,13,8,4,10,7,14], pop:[0,5,11,1,7,10,2,6,9,4,15,12,3,8,13,14], top:[13,3,6,4,0,8,15,14,2,9,1,7,5,12,11,10] };
+
+/* ---------- TMDB (dados reais) ---------- */
+async function api(path, params = {}) {
+  const u = new URL('https://api.themoviedb.org/3' + path);
+  const opt = {};
+  u.searchParams.set('language', 'pt-BR');
+  for (const k in params) u.searchParams.set(k, params[k]);
+  if (apiKey.startsWith('eyJ')) opt.headers = { Authorization: 'Bearer ' + apiKey };
+  else u.searchParams.set('api_key', apiKey);
+  const r = await fetch(u, opt);
+  if (!r.ok) throw new Error(r.status === 401 ? 'chave recusada pelo TMDB' : 'erro ' + r.status);
+  return r.json();
+}
+function providersOf(d) {
+  const found = new Map();
+  for (const p of d['watch/providers']?.results?.BR?.flatrate || []) {
+    if (/channel/i.test(p.provider_name)) continue;
+    const m = PLATS.find(x => x.re.test(p.provider_name));
+    const id = m ? m.id : 'x' + p.provider_id;
+    if (!found.has(id)) found.set(id, { id, name: m ? m.name : p.provider_name, logo: p.logo_path });
+  }
+  return [...found.values()];
+}
+async function details(type, id) {
+  const key = type + '-' + id;
+  if (cache[key]) return cache[key];
+  const d = await api(`/${type}/${id}`, { append_to_response: 'watch/providers' });
+  const last = d.last_episode_to_air;
+  const seasons = (d.seasons || []).filter(s => s.season_number > 0).map(s => ({
+    n: s.season_number,
+    count: !last || s.season_number > last.season_number ? 0 : s.season_number === last.season_number ? last.episode_number : s.episode_count
+  })).filter(s => s.count > 0);
+  return cache[key] = { id: d.id, type, title: d.title || d.name, year: +(d.release_date || d.first_air_date || '').slice(0,4) || '',
+    poster: d.poster_path, text: d.overview, score: d.vote_average, popularity: d.popularity, providers: providersOf(d), seasons };
+}
+async function fetchRanking() {
+  const types = ui.type === 'all' ? ['movie','tv'] : [ui.type];
+  let raw = [];
+  if (ui.list === 'trend') {
+    const path = `/trending/${ui.type}/week`;
+    const pages = await Promise.all([1,2].map(page => api(path, { page })));
+    raw = pages.flatMap(p => p.results).map(x => ({ ...x, type: x.media_type || ui.type })).filter(x => x.type !== 'person');
+  } else {
+    for (const type of types) {
+      const q = { watch_region:'BR', with_watch_monetization_types:'flatrate', sort_by: ui.list === 'top' ? 'vote_average.desc' : 'popularity.desc' };
+      if (ui.list === 'top') q['vote_count.gte'] = type === 'movie' ? 1000 : 500;
+      const p = PLATS.find(x => x.id === ui.plat);
+      if (p) q.with_watch_providers = p.tmdb;
+      const res = await api('/discover/' + type, q);
+      raw.push(...res.results.map(x => ({ ...x, type })));
+    }
+    if (types.length > 1) raw.sort((a,b) => ui.list === 'top' ? b.vote_average - a.vote_average : b.popularity - a.popularity);
+  }
+  raw = [...new Map(raw.map(x => [keyOf(x), x])).values()];
+  const full = await Promise.all(raw.slice(0,40).map(x => details(x.type, x.id).catch(() => null)));
+  return full.filter(x => x && x.providers.length && (!ui.plat || x.providers.some(p => p.id === ui.plat))).slice(0,20);
+}
+let run = 0;
+async function refresh() {
+  const me = ++run;
+  notice = '';
+  if (apiKey) {
+    status = 'Carregando o ranking…'; ranking = []; render();
+    try {
+      const r = await fetchRanking();
+      if (me !== run) return;
+      ranking = r; status = '';
+    } catch (e) {
+      if (me !== run) return;
+      ranking = []; status = '';
+      notice = `Não deu para buscar os dados (${esc(e.message)}). Confira a chave e a internet em Ajustes. A versão publicada no claude.ai bloqueia essa conexão: use o arquivo do app no navegador.`;
+    }
+  } else {
+    ranking = DEMO_ORDER[ui.list].map(i => DEMO[i]).filter(x => (ui.type === 'all' || x.type === ui.type) && (!ui.plat || x.providers[0].id === ui.plat));
+    status = '';
+  }
+  render();
+}
+
+/* ---------- busca ---------- */
+const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+let searchRun = 0;
+async function search(q) {
+  const me = ++searchRun;
+  query = q.trim(); searching = '';
+  if (!query) { results = null; return render(); }
+  if (!apiKey) { results = DEMO.filter(x => plain(x.title).includes(plain(query))); return render(); }
+  results = []; searching = 'Procurando…'; render();
+  try {
+    const res = await api('/search/multi', { query });
+    const full = await Promise.all(res.results.filter(x => x.media_type !== 'person').slice(0,20).map(x => details(x.media_type, x.id).catch(() => null)));
+    if (me !== searchRun) return;
+    results = full.filter(Boolean); searching = '';
+  } catch (e) {
+    if (me !== searchRun) return;
+    searching = `A busca falhou (${e.message}). Confira a chave e a internet.`;
+  }
+  render();
+}
+
+/* ---------- avisos ---------- */
+const names = list => list.map(p => p.name).join(', ');
+// compara o que estava salvo com o dado novo do TMDB e registra o que mudou
+function sync(x) {
+  const k = keyOf(x), e = lib[k];
+  if (!e?.status) return;
+  const old = e.item, added = x.providers.filter(p => !old.providers.some(o => o.id === p.id)),
+    gone = old.providers.filter(o => !x.providers.some(p => p.id === o.id)), eps = aired(x) - aired(old), texts = [];
+  if (eps > 0) texts.push(eps === 1 ? '1 episódio novo' : `${eps} episódios novos`);
+  if (added.length) texts.push('Chegou em ' + names(added));
+  if (gone.length && e.status === 'want') texts.push('Saiu de ' + names(gone));
+  if (alertsOn) alerts = [...texts.map(text => ({ key: k, title: x.title, poster: x.poster, text, at: Date.now(), isNew: true })), ...alerts].slice(0,50);
+  e.item = x;
+  if (e.status === 'watched' && x.type === 'tv' && seen(x) < aired(x)) e.status = 'want';
+  save('rp.lib', lib); save('rp.alerts', alerts);
+}
+async function checkAlerts() {
+  if (!apiKey || checking === 'Verificando…') return;
+  const mine = Object.values(lib).filter(e => e.status && typeof e.item.id === 'number');
+  checking = 'Verificando…'; render();
+  let failed = 0;
+  for (const e of mine) {
+    delete cache[keyOf(e.item)];
+    try { sync(await details(e.item.type, e.item.id)); } catch { failed++; }
+  }
+  checking = failed ? `Não deu para verificar ${failed} de ${mine.length} títulos.` : `Verificado agora: ${mine.length} da sua lista.`;
+  render();
+}
+function alertsScreen() {
+  return `<h1>Avisos</h1>
+  <p class="dim">Episódios novos e mudanças de plataforma dos títulos que você marcou. O app verifica quando você o abre; ele não envia notificação com o app fechado.</p>
+  ${apiKey ? `<div class="row"><button data-act="check">Verificar agora</button>${alerts.length ? '<button data-act="clear">Limpar avisos</button>' : ''}<span class="dim">${checking}</span></div>`
+    : '<p class="note">Na demonstração não há novidades para verificar. Com a chave do TMDB, um aviso aparece assim, por exemplo: “Stranger Things · 2 episódios novos”.</p>'}
+  <div style="margin-top:16px">${alerts.map(a => `<button class="alert ${a.isNew ? 'new' : ''}" data-open="${esc(a.key)}">${cover(a)}<span><strong>${esc(a.title)}</strong><br>${esc(a.text)}<br><span class="dim">${new Date(a.at).toLocaleDateString('pt-BR')}</span></span></button>`).join('')}</div>
+  ${apiKey && !alerts.length ? '<p class="dim">Nenhum aviso por enquanto.</p>' : ''}`;
+}
+
+/* ---------- minha biblioteca ---------- */
+const keyOf = x => x.type + '-' + x.id;
+const aired = x => x.seasons.reduce((a,s) => a + s.count, 0);
+const seen = x => { const e = lib[keyOf(x)]?.eps || {}; return x.seasons.reduce((a,s) => a + Array.from({length:s.count}, (_,i) => e[`${s.n}-${i+1}`] ? 1 : 0).reduce((b,c) => b+c, 0), 0) };
+function entry(x) {
+  const k = keyOf(x);
+  return lib[k] ||= { item: x, status: '', eps: {}, at: Date.now() };
+}
+function commit(x) {
+  const k = keyOf(x), e = lib[k];
+  if (e) { e.item = x; if (!e.status && !Object.keys(e.eps).length) delete lib[k]; }
+  save('rp.lib', lib); render();
+}
+function toggleWant(x) {
+  const e = entry(x);
+  e.status = e.status === 'want' ? '' : 'want'; e.at = Date.now(); commit(x);
+}
+function toggleWatched(x) {
+  const e = entry(x);
+  if (e.status === 'watched') { e.status = 'want'; e.eps = {}; }
+  else {
+    e.status = 'watched';
+    x.seasons.forEach(s => { for (let i=1;i<=s.count;i++) e.eps[`${s.n}-${i}`] = true });
+  }
+  e.at = Date.now(); commit(x);
+}
+function setEpisodes(x, season, nums, on) {
+  const e = entry(x);
+  nums.forEach(i => on ? e.eps[`${season}-${i}`] = true : delete e.eps[`${season}-${i}`]);
+  e.item = x;
+  e.status = aired(x) && seen(x) === aired(x) ? 'watched' : 'want';
+  e.at = Date.now(); commit(x);
+}
+
+/* ---------- telas ---------- */
+const hue = s => [...s].reduce((a,c) => (a*31 + c.charCodeAt(0)) % 360, 0);
+const cover = (x, extra='') => `<div class="cover" style="background:linear-gradient(160deg,hsl(${hue(x.title)} 55% 38%),hsl(${(hue(x.title)+50)%360} 60% 14%))">
+  <b>${esc(x.title)}</b>${x.poster ? `<img src="https://image.tmdb.org/t/p/w342${esc(x.poster)}" alt="" onerror="this.remove()">` : ''}${extra}</div>`;
+const tile = (x, rank) => {
+  const e = lib[keyOf(x)], total = aired(x), n = x.type === 'tv' ? seen(x) : 0;
+  return `<button class="tile" data-open="${keyOf(x)}">${cover(x, rank ? `<span class="rank">${rank}</span>` : '')}
+    <strong>${esc(x.title)}</strong>
+    <span class="meta">${x.providers.slice(0,3).map(logo).join('')}<span>${x.type === 'tv' ? 'Série' : 'Filme'}${x.score ? ' · ★ ' + x.score.toFixed(1) : ''}${rank && e?.status ? (e.status === 'want' ? ' · na lista' : ' · visto') : ''}</span></span>
+    ${n && !rank ? `<div class="bar"><i style="width:${100*n/total}%"></i></div><span class="meta">${n} de ${total} episódios</span>` : ''}</button>`;
+};
+const chips = (field, opts) => `<div class="row chips">${opts.map(([v,l]) => `<button data-f="${field}" data-v="${v}" aria-pressed="${ui[field] === v}">${l}</button>`).join('')}</div>`;
+
+function rankScreen() {
+  return `<h1>Radar <span>Pipoca</span></h1>
+  ${apiKey ? '' : '<p class="note">Demonstração: as posições no ranking são exemplos e as capas são desenhadas. A disponibilidade nas plataformas pode ter mudado. Para ver dados reais, abra Ajustes.</p>'}
+  <form class="search" id="find"><input type="search" id="q" aria-label="Buscar filme ou série" placeholder="Buscar filme ou série" value="${esc(query)}" enterkeyhint="search"><button>Buscar</button></form>
+  ${results ? searchResults() : `${chips('list', [['trend','🔥 Em alta'],['pop','Mais vistos'],['top','★ Mais bem avaliados']])}
+  ${chips('type', [['all','Tudo'],['movie','Filmes'],['tv','Séries']])}
+  ${chips('plat', [['','Todas as plataformas'], ...PLATS.map(p => [p.id,p.name])])}
+  ${notice ? `<p class="note">${notice}</p>` : ''}
+  <div class="grid">${ranking.map((x,i) => tile(x,i+1)).join('')}</div>
+  ${status ? `<p class="dim">${status}</p>` : !ranking.length && !notice ? '<p class="dim">Nenhum título com esses filtros. Tente outra plataforma.</p>' : ''}`}`;
+}
+function searchResults() {
+  return `<div class="row"><button data-act="nosearch">← Voltar ao ranking</button></div>
+  <h2>Resultados para “${esc(query)}”</h2>
+  <div class="grid">${results.map(x => tile(x)).join('')}</div>
+  <p class="dim">${searching ? esc(searching) : results.length ? '' : apiKey ? 'Nada encontrado. Tente outro nome.' : 'Nada encontrado. A demonstração só busca entre os 16 títulos de exemplo.'}</p>`;
+}
+function listScreen(kind) {
+  const all = Object.values(lib).filter(e => e.status === kind).sort((a,b) => b.at - a.at).map(e => e.item);
+  const grid = a => `<div class="grid">${a.map(x => tile(x)).join('')}</div>`;
+  if (kind === 'watched') return `<h1>Assistidos</h1>
+    <p class="dim">Filmes: ${all.filter(x => x.type === 'movie').length} · Séries: ${all.filter(x => x.type === 'tv').length}</p>
+    ${all.length ? grid(all) : '<p class="note">Nada aqui ainda. Marque “Já assisti” em um filme ou série.</p>'}`;
+  const doing = all.filter(x => x.type === 'tv' && seen(x)), later = all.filter(x => !doing.includes(x));
+  return `<h1>Quero ver</h1>
+    ${doing.length ? '<h2>Assistindo</h2>' + grid(doing) : ''}
+    ${later.length ? '<h2>Na fila</h2>' + grid(later) : ''}
+    ${all.length ? '' : '<p class="note">Sua fila está vazia. Toque em uma capa no Ranking e escolha “Quero ver”.</p>'}`;
+}
+function detailScreen(x) {
+  const e = lib[keyOf(x)], total = aired(x), n = x.type === 'tv' ? seen(x) : 0;
+  return `<div class="row"><button data-back>← Voltar</button></div>
+  <div class="detail">${cover(x)}
+    <div><h1>${esc(x.title)}</h1>
+      <p class="dim">${x.type === 'tv' ? 'Série' : 'Filme'} · ${x.year}${x.score ? ' · ★ ' + x.score.toFixed(1) + ' no TMDB' : ''}</p>
+      <div class="row">${x.providers.map(logo).join('') || '<span class="dim">Sem assinatura disponível no Brasil agora</span>'}</div>
+      <p style="margin-top:14px;max-width:65ch">${esc(x.text) || 'Sem resumo em português.'}</p>
+      <div class="row">
+        <button data-act="want" aria-pressed="${e?.status === 'want'}">${e?.status === 'want' ? '✓ Na lista Quero ver' : '+ Quero ver'}</button>
+        <button data-act="watched" aria-pressed="${e?.status === 'watched'}">${e?.status === 'watched' ? '✓ Assistido' : 'Já assisti'}</button>
+      </div>
+      ${x.type === 'tv' && total ? `<div class="bar"><i style="width:${100*n/total}%"></i></div><p class="dim">${n} de ${total} episódios assistidos</p>` : ''}
+    </div></div>
+  ${x.type === 'tv' ? '<h2>Temporadas</h2>' + x.seasons.map(s => {
+    const marked = Array.from({length:s.count}, (_,i) => !!e?.eps[`${s.n}-${i+1}`]), done = marked.filter(Boolean).length;
+    const names = cache[`s-${x.id}-${s.n}`] || [];
+    return `<details data-season="${s.n}" ${open.has(s.n) ? 'open' : ''}><summary>Temporada ${s.n} · ${done}/${s.count}</summary>
+      <div class="row" style="margin:0 0 10px"><button data-all="${s.n}">${done === s.count ? 'Desmarcar temporada' : 'Marcar temporada inteira'}</button></div>
+      ${marked.map((m,i) => `<label class="ep"><input type="checkbox" id="ep-${s.n}-${i+1}" data-s="${s.n}" data-e="${i+1}" ${m ? 'checked' : ''}><span>Episódio ${i+1}${names[i] ? ' · ' + esc(names[i]) : ''}</span></label>`).join('')}
+    </details>`;
+  }).join('') : ''}`;
+}
+function settingsScreen() {
+  return `<h1>Ajustes</h1>
+  <h2>Avisos</h2>
+  <label class="ep"><input type="checkbox" id="alerts-on" ${alertsOn ? 'checked' : ''}><span>Receber avisos de episódios novos e de mudanças de plataforma</span></label>
+  <p class="dim">Desligado, a aba Avisos fica escondida e nenhum aviso é criado. Suas listas continuam sendo atualizadas.</p>
+  <h2>Dados reais</h2>
+  <p>Os rankings, capas e plataformas vêm do TMDB, que dá uma chave gratuita para uso pessoal. Crie uma conta em themoviedb.org, abra Configurações, depois API, e cole a chave aqui.</p>
+  <input type="text" id="key" autocomplete="off" aria-label="Chave do TMDB" placeholder="Chave da API do TMDB" value="${esc(apiKey)}">
+  <div class="row"><button data-act="key">Salvar chave</button></div>
+  <h2>Cópia de segurança</h2>
+  <p class="dim">Suas listas ficam só neste aparelho e neste navegador. Copie o texto abaixo para guardar, ou cole uma cópia e toque em Restaurar.</p>
+  <textarea id="backup" rows="5" aria-label="Cópia das listas">${esc(JSON.stringify(lib))}</textarea>
+  <div class="row"><button data-act="copy">Copiar</button><button data-act="restore">Restaurar</button><span class="dim" id="msg"></span></div>
+  <p class="dim" style="margin-top:28px">Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB. Disponibilidade nas plataformas: JustWatch.</p>`;
+}
+
+let current = null, open = new Set();
+function render() {
+  $('#app').innerHTML = current ? detailScreen(current) : ui.tab === 'rank' ? rankScreen() : ui.tab === 'settings' ? settingsScreen() : ui.tab === 'alerts' ? alertsScreen() : listScreen(ui.tab);
+  const count = s => Object.values(lib).filter(e => e.status === s).length;
+  const unread = alerts.filter(a => a.isNew).length;
+  $('#nav').innerHTML = [['rank','Ranking'],['want',`Quero ver (${count('want')})`],['watched',`Assistidos (${count('watched')})`],...(alertsOn ? [['alerts',`Avisos${unread ? ` (${unread})` : ''}`]] : []),['settings','Ajustes']]
+    .map(([v,l]) => `<button data-tab="${v}" ${ui.tab === v ? 'aria-current="page"' : ''}>${l}</button>`).join('');
+}
+async function route() {
+  const k = location.hash.slice(1);
+  let x = lib[k]?.item || DEMO.find(d => keyOf(d) === k) || ranking.find(d => keyOf(d) === k) || results?.find(d => keyOf(d) === k);
+  const m = k.match(/^(movie|tv)-(\d+)$/);
+  if (m && apiKey) x = await details(m[1], +m[2]).catch(() => x);
+  if (location.hash.slice(1) !== k) return;
+  if (!x || keyOf(x) !== keyOf(current || {})) open = new Set();
+  current = x || null;
+  if (x && m && apiKey && x.providers) sync(x);
+  render(); scrollTo(0,0);
+}
+addEventListener('hashchange', route);
+
+document.addEventListener('click', ev => {
+  const t = ev.target.closest('button'); if (!t) return;
+  const d = t.dataset;
+  if (d.open) location.hash = d.open;
+  else if ('back' in d) { history.replaceState(null, '', location.pathname + location.search); route(); }
+  else if (d.tab) { if (ui.tab === 'alerts' && d.tab !== 'alerts') { alerts.forEach(a => a.isNew = false); save('rp.alerts', alerts); } ui.tab = d.tab; current = null; history.replaceState(null, '', location.pathname + location.search); render(); scrollTo(0,0); }
+  else if (d.f) { ui[d.f] = d.v; refresh(); }
+  else if (d.all) {
+    const s = current.seasons.find(s => s.n === +d.all), nums = Array.from({length:s.count}, (_,i) => i+1);
+    setEpisodes(current, s.n, nums, !nums.every(i => lib[keyOf(current)]?.eps[`${s.n}-${i}`]));
+  }
+  else if (d.act === 'nosearch') { ++searchRun; query = ''; results = null; render(); }
+  else if (d.act === 'check') checkAlerts();
+  else if (d.act === 'clear') { alerts = []; save('rp.alerts', alerts); render(); }
+  else if (d.act === 'want') toggleWant(current);
+  else if (d.act === 'watched') toggleWatched(current);
+  else if (d.act === 'key') { apiKey = $('#key').value.trim(); save('rp.key', apiKey); ui.tab = 'rank'; results = null; query = ''; refresh(); checkAlerts(); }
+  else if (d.act === 'copy') { $('#backup').select(); navigator.clipboard?.writeText($('#backup').value).then(() => $('#msg').textContent = 'Copiado.').catch(() => $('#msg').textContent = 'Copie o texto selecionado.'); }
+  else if (d.act === 'restore') {
+    try {
+      const data = JSON.parse($('#backup').value);
+      if (!Object.values(data).every(e => e.item?.title && Array.isArray(e.item.providers) && e.item.seasons && e.eps)) throw 0;
+      lib = data; save('rp.lib', lib); render(); $('#msg').textContent = 'Listas restauradas.';
+    } catch { $('#msg').textContent = 'Esse texto não é uma cópia válida.'; }
+  }
+});
+document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'find') search($('#q').value); });
+document.addEventListener('input', ev => { if (ev.target.id === 'q') query = ev.target.value; });
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.id === 'alerts-on') { alertsOn = t.checked; save('rp.alertsOn', alertsOn); render(); $('#alerts-on').focus(); }
+  if (t.dataset.s) { setEpisodes(current, +t.dataset.s, [+t.dataset.e], t.checked); $('#' + t.id)?.focus(); }
+});
+// guarda quais temporadas estão abertas e busca os nomes dos episódios
+document.addEventListener('toggle', async ev => {
+  const n = +ev.target.dataset?.season; if (!n) return;
+  ev.target.open ? open.add(n) : open.delete(n);
+  const x = current, k = `s-${x?.id}-${n}`;
+  if (ev.target.open && apiKey && typeof x?.id === 'number' && !cache[k]) {
+    try { cache[k] = (await api(`/tv/${x.id}/season/${n}`)).episodes.map(e => e.name); if (current === x) render(); } catch {}
+  }
+}, true);
+
+refresh();
+if (location.hash) route();
+checkAlerts();
+// instalável no celular quando hospedado (o claude.ai não permite)
+if (location.protocol === 'https:' && location.hostname.endsWith('.github.io')) navigator.serviceWorker?.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
