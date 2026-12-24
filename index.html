@@ -74,6 +74,7 @@ let ranking = [], status = '', notice = '';
 let query = '', results = null, searching = '';
 let alerts = load('rp.alerts', []), checking = '';
 let alertsOn = load('rp.alertsOn', true);
+let picked = '';                        // chave do título sorteado
 const cache = {};
 
 /* ---------- plataformas ---------- */
@@ -339,7 +340,10 @@ function listScreen(kind) {
     <p class="dim">Filmes: ${all.filter(x => x.type === 'movie').length} · Séries: ${all.filter(x => x.type === 'tv').length}</p>
     ${all.length ? grid(all) : '<p class="note">Nada aqui ainda. Marque “Já assisti” em um filme ou série.</p>'}`;
   const doing = all.filter(x => x.type === 'tv' && seen(x)), later = all.filter(x => !doing.includes(x));
+  const pick = all.find(x => keyOf(x) === picked);
   return `<h1>Quero ver</h1>
+    ${all.length > 1 ? `<div class="row"><button data-act="draw">🎲 ${pick ? 'Sortear outro' : 'Sortear o que ver'}</button></div>` : ''}
+    ${pick ? '<h2>Que tal este?</h2>' + grid([pick]) : ''}
     ${doing.length ? '<h2>Assistindo</h2>' + grid(doing) : ''}
     ${later.length ? '<h2>Na fila</h2>' + grid(later) : ''}
     ${all.length ? '' : '<p class="note">Sua fila está vazia. Toque em uma capa no Ranking e escolha “Quero ver”.</p>'}`;
@@ -428,6 +432,12 @@ document.addEventListener('click', ev => {
   else if (d.star) {
     const e = entry(current), v = +d.star;
     e.mine = stars(e) === v ? 0 : v; commit(current); $(`[data-star="${v}"]`)?.focus();
+  }
+  else if (d.act === 'draw') {
+    // sorteia entre a fila, sem repetir o último
+    const keys = Object.keys(lib).filter(k => lib[k].status === 'want' && k !== picked);
+    picked = keys[Math.floor(Math.random() * keys.length)] || picked;
+    render(); $('[data-act=draw]')?.focus();
   }
   else if (d.act === 'want') toggleWant(current);
   else if (d.act === 'watched') toggleWatched(current);
