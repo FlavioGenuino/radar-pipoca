@@ -43,6 +43,9 @@ details{background:var(--card);border-radius:10px;margin-bottom:8px;padding:0 14
 summary{cursor:pointer;padding:12px 0;font-weight:700}
 label.ep{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--ok);flex:none}
+
+.stars{display:flex;gap:4px}.stars button{background:none;border:0;padding:0 4px;font-size:32px;line-height:1.2;color:var(--line)}.stars button.on{color:var(--pop)}
+.mine{color:var(--pop);font-size:13px}
 input[type=text],input[type=search],textarea{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav button{flex:1;max-width:180px;background:none;border:0;font-size:13px;padding:10px 2px}
@@ -260,7 +263,7 @@ function entry(x) {
 }
 function commit(x) {
   const k = keyOf(x), e = lib[k];
-  if (e) { e.item = x; if (!e.status && !Object.keys(e.eps).length) delete lib[k]; }
+  if (e) { e.item = x; if (!e.status && !Object.keys(e.eps).length && !e.mine && !e.review) delete lib[k]; }
   save('rp.lib', lib); render();
 }
 function toggleWant(x) {
@@ -288,11 +291,19 @@ function setEpisodes(x, season, nums, on) {
 const hue = s => [...s].reduce((a,c) => (a*31 + c.charCodeAt(0)) % 360, 0);
 const cover = (x, extra='') => `<div class="cover" style="background:linear-gradient(160deg,hsl(${hue(x.title)} 55% 38%),hsl(${(hue(x.title)+50)%360} 60% 14%))">
   <b>${esc(x.title)}</b>${x.poster ? `<img src="https://image.tmdb.org/t/p/w342${esc(x.poster)}" alt="" onerror="this.remove()">` : ''}${extra}</div>`;
+const stars = e => Math.min(5, Math.max(0, Math.round(+e?.mine || 0)));
+function myRating(e) {
+  return `<h2>Minha nota</h2>
+  <div class="stars">${[1,2,3,4,5].map(i => `<button data-star="${i}" class="${i <= stars(e) ? 'on' : ''}" aria-label="${i} de 5">★</button>`).join('')}</div>
+  <p class="dim">${stars(e) ? `${stars(e)} de 5. Toque na mesma estrela para apagar.` : 'Toque em uma estrela.'}</p>
+  <textarea id="review" rows="3" maxlength="500" aria-label="Meu comentário" placeholder="Meu comentário (opcional)">${esc(e.review)}</textarea>`;
+}
 const tile = (x, rank) => {
   const e = lib[keyOf(x)], total = aired(x), n = x.type === 'tv' ? seen(x) : 0;
   return `<button class="tile" data-open="${keyOf(x)}">${cover(x, rank ? `<span class="rank">${rank}</span>` : '')}
     <strong>${esc(x.title)}</strong>
     <span class="meta">${x.providers.slice(0,3).map(logo).join('')}<span>${x.type === 'tv' ? 'Série' : 'Filme'}${x.score ? ' · ★ ' + x.score.toFixed(1) : ''}${rank && e?.status ? (e.status === 'want' ? ' · na lista' : ' · visto') : ''}</span></span>
+    ${!rank && stars(e) ? `<span class="mine" role="img" aria-label="Minha nota: ${stars(e)} de 5">${'★'.repeat(stars(e))}${'☆'.repeat(5 - stars(e))}</span>` : ''}
     ${n && !rank ? `<div class="bar"><i style="width:${100*n/total}%"></i></div><span class="meta">${n} de ${total} episódios</span>` : ''}</button>`;
 };
 const chips = (field, opts) => `<div class="row chips">${opts.map(([v,l]) => `<button data-f="${field}" data-v="${v}" aria-pressed="${ui[field] === v}">${l}</button>`).join('')}</div>`;
@@ -339,6 +350,7 @@ function detailScreen(x) {
         <button data-act="watched" aria-pressed="${e?.status === 'watched'}">${e?.status === 'watched' ? '✓ Assistido' : 'Já assisti'}</button>
       </div>
       ${x.type === 'tv' && total ? `<div class="bar"><i style="width:${100*n/total}%"></i></div><p class="dim">${n} de ${total} episódios assistidos</p>` : ''}
+      ${e?.status === 'watched' || stars(e) || e?.review ? myRating(e) : ''}
     </div></div>
   ${x.type === 'tv' ? '<h2>Temporadas</h2>' + x.seasons.map(s => {
     const marked = Array.from({length:s.count}, (_,i) => !!e?.eps[`${s.n}-${i+1}`]), done = marked.filter(Boolean).length;
@@ -400,6 +412,10 @@ document.addEventListener('click', ev => {
   else if (d.act === 'nosearch') { ++searchRun; query = ''; results = null; render(); }
   else if (d.act === 'check') checkAlerts();
   else if (d.act === 'clear') { alerts = []; save('rp.alerts', alerts); render(); }
+  else if (d.star) {
+    const e = entry(current), v = +d.star;
+    e.mine = stars(e) === v ? 0 : v; commit(current); $(`[data-star="${v}"]`)?.focus();
+  }
   else if (d.act === 'want') toggleWant(current);
   else if (d.act === 'watched') toggleWatched(current);
   else if (d.act === 'key') { apiKey = $('#key').value.trim(); save('rp.key', apiKey); ui.tab = 'rank'; results = null; query = ''; refresh(); checkAlerts(); }
@@ -414,6 +430,11 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'find') search($('#q').value); });
 document.addEventListener('input', ev => { if (ev.target.id === 'q') query = ev.target.value; });
+// o comentário é salvo enquanto a pessoa digita, sem redesenhar a tela
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'review') return;
+  entry(current).review = ev.target.value; save('rp.lib', lib);
+});
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.id === 'alerts-on') { alertsOn = t.checked; save('rp.alertsOn', alertsOn); render(); $('#alerts-on').focus(); }

@@ -1,6 +1,6 @@
 # Radar Pipoca
 
-Rankings de filmes e séries do streaming, lista Quero Ver, controle de episódios e avisos.
+Rankings de filmes e séries do streaming, lista Quero Ver, controle de episódios, minha nota e avisos.
 
 Endereço do app (depois de ligar o GitHub Pages): https://flaviogenuino.github.io/radar-pipoca/
 
