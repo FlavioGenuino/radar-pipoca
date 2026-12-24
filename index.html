@@ -74,6 +74,7 @@ let lib = load('rp.lib', {});           // o que a pessoa marcou
 let apiKey = load('rp.key', '');
 let ui = { list: 'trend', type: 'all', plat: '', tab: 'rank' };
 let ranking = [], status = '', notice = '';
+let extra = [];                          // completa o Em alta quando há filtro de plataforma
 let query = '', results = null, searching = '';
 let alerts = load('rp.alerts', []), checking = '';
 let alertsOn = load('rp.alertsOn', true);
@@ -163,38 +164,46 @@ async function details(type, id) {
     poster: d.poster_path, text: d.overview, score: d.vote_average, popularity: d.popularity, providers: providersOf(d), seasons, trailer: trailerOf(d),
     runtime: d.runtime || d.episode_run_time?.[0] || last?.runtime || 0 };
 }
-async function fetchRanking() {
+async function fetchRanking(list = ui.list) {
   const types = ui.type === 'all' ? ['movie','tv'] : [ui.type];
   let raw = [];
-  if (ui.list === 'trend') {
+  if (list === 'trend') {
     const path = `/trending/${ui.type}/week`;
-    const pages = await Promise.all([1,2].map(page => api(path, { page })));
+    const pages = await Promise.all((ui.plat ? [1,2,3] : [1,2]).map(page => api(path, { page })));
     raw = pages.flatMap(p => p.results).map(x => ({ ...x, type: x.media_type || ui.type })).filter(x => x.type !== 'person');
   } else {
     for (const type of types) {
-      const q = { watch_region:'BR', with_watch_monetization_types:'flatrate', sort_by: ui.list === 'top' ? 'vote_average.desc' : 'popularity.desc' };
-      if (ui.list === 'top') q['vote_count.gte'] = type === 'movie' ? 1000 : 500;
+      const q = { watch_region:'BR', with_watch_monetization_types:'flatrate', sort_by: list === 'top' ? 'vote_average.desc' : 'popularity.desc' };
+      if (list === 'top') q['vote_count.gte'] = type === 'movie' ? 1000 : 500;
       const p = PLATS.find(x => x.id === ui.plat);
       if (p) q.with_watch_providers = p.tmdb;
       const res = await api('/discover/' + type, q);
       raw.push(...res.results.map(x => ({ ...x, type })));
     }
-    if (types.length > 1) raw.sort((a,b) => ui.list === 'top' ? b.vote_average - a.vote_average : b.popularity - a.popularity);
+    if (types.length > 1) raw.sort((a,b) => list === 'top' ? b.vote_average - a.vote_average : b.popularity - a.popularity);
   }
   raw = [...new Map(raw.map(x => [keyOf(x), x])).values()];
-  const full = await Promise.all(raw.slice(0,40).map(x => details(x.type, x.id).catch(() => null)));
+  const full = await Promise.all(raw.slice(0, list === 'trend' && ui.plat ? 60 : 40).map(x => details(x.type, x.id).catch(() => null)));
   return full.filter(x => x && x.providers.length && (!ui.plat || x.providers.some(p => p.id === ui.plat))).slice(0,20);
 }
 let run = 0;
 async function refresh() {
   const me = ++run;
-  notice = '';
+  notice = ''; extra = [];
   if (apiKey) {
     status = 'Carregando o ranking…'; ranking = []; render();
     try {
       const r = await fetchRanking();
       if (me !== run) return;
       ranking = r; status = '';
+      // poucos títulos da plataforma entram no Em alta: completa com os populares dela
+      if (ui.list === 'trend' && ui.plat && r.length < 20) {
+        status = 'Buscando mais títulos da plataforma…'; render();
+        const more = await fetchRanking('pop').catch(() => []);
+        if (me !== run) return;
+        const have = new Set(r.map(keyOf));
+        extra = more.filter(x => !have.has(keyOf(x))).slice(0, 20 - r.length); status = '';
+      }
     } catch (e) {
       if (me !== run) return;
       ranking = []; status = '';
@@ -398,7 +407,8 @@ function rankScreen() {
   ${chips('plat', [['','Todas as plataformas'], ...PLATS.map(p => [p.id,p.name])])}
   ${notice ? `<p class="note">${notice}</p>` : ''}
   <div class="grid">${ranking.map((x,i) => tile(x,i+1)).join('')}</div>
-  ${status ? `<p class="dim">${status}</p>` : !ranking.length && !notice ? '<p class="dim">Nenhum título com esses filtros. Tente outra plataforma.</p>' : ''}`}`;
+  ${extra.length ? `<h2>Também populares em ${esc(PLATS.find(p => p.id === ui.plat)?.name)}</h2><div class="grid">${extra.map(x => tile(x)).join('')}</div>` : ''}
+  ${status ? `<p class="dim">${status}</p>` : !ranking.length && !extra.length && !notice ? '<p class="dim">Nenhum título com esses filtros. Tente outra plataforma.</p>' : ''}`}`;
 }
 function searchResults() {
   return `<div class="row"><button data-act="nosearch">← Voltar ao ranking</button></div>
@@ -499,7 +509,7 @@ function render() {
 }
 async function route() {
   const k = location.hash.slice(1);
-  let x = lib[k]?.item || DEMO.find(d => keyOf(d) === k) || ranking.find(d => keyOf(d) === k) || results?.find(d => keyOf(d) === k) || recs?.find(r => keyOf(r.x) === k)?.x;
+  let x = lib[k]?.item || DEMO.find(d => keyOf(d) === k) || ranking.find(d => keyOf(d) === k) || extra.find(d => keyOf(d) === k) || results?.find(d => keyOf(d) === k) || recs?.find(r => keyOf(r.x) === k)?.x;
   const m = k.match(/^(movie|tv)-(\d+)$/);
   if (m && apiKey) x = await details(m[1], +m[2]).catch(() => x);
   if (location.hash.slice(1) !== k) return;
