@@ -311,6 +311,85 @@ function recsScreen() {
   <p class="dim">${esc(recsStatus) || (recs && !recs.length ? 'Nenhuma sugestão nova por enquanto. Marque mais títulos assistidos.' : '')}</p>` : ''}`;
 }
 
+/* ---------- importar indicações ---------- */
+let imp = { open: false, text: '', rows: null, status: '' };
+const norm = s => plain(String(s || '')).replace(/&/g, ' e ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// cada linha, e cada trecho entre aspas, pode ser um título
+function candidates(text) {
+  const found = new Map();
+  const add = raw => {
+    let t = raw.replace(/\d\uFE0F?\u20E3/g, ' ').replace(/https?:\/\/\S+|[#@][\p{L}\p{N}_.]+/gu, ' ').replace(/[\p{Extended_Pictographic}\uFE0F\u20E3\u200D]/gu, ' ')
+      .replace(/^\s*(\d{1,2}\s*[.)ºª°:-]|[-–—•*▪►>])\s*/, '').trim();
+    const year = +(t.match(/\(\s*((19|20)\d\d)[^)]*\)/)?.[1] || 0);
+    t = t.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').replace(/^["“'\s]+|["”'\s.,;!]+$/g, '').trim();
+    if (t.length < 2 || t.length > 70 || !/[\p{L}\p{N}]/u.test(t) || found.has(norm(t))) return;
+    found.set(norm(t), { q: t, year });
+  };
+  for (const line of text.split(/\n+/)) {
+    const quoted = [...line.matchAll(/["“]([^"”]{2,70})["”]/g)].map(m => m[1]);
+    quoted.length ? quoted.forEach(add) : add(line);
+  }
+  return [...found.values()].slice(0,30);
+}
+// procura um candidato; devolve o título e se o nome bate exatamente
+async function match({ q, year }) {
+  const tries = [...new Set([q, q.split(/\s+[-–—|]\s+/)[0], q.split(/\s*:\s+/)[0]])].filter(t => t.length > 1);
+  let close = null;
+  for (const t of tries) {
+    const list = apiKey
+      ? (await api('/search/multi', { query: t })).results.filter(r => r.media_type !== 'person').map(r => ({ type: r.media_type, id: r.id,
+          names: [r.title, r.name, r.original_title, r.original_name], year: +(r.release_date || r.first_air_date || '').slice(0,4) }))
+      : DEMO.map(d => ({ type: d.type, id: d.id, names: [d.title], year: d.year, item: d }));
+    const same = list.filter(r => r.names.some(n => n && norm(n) === norm(t)));
+    const hit = same.find(r => r.year === year) || same[0];
+    if (hit) return { hit, sure: true };
+    if (!close && norm(t).length >= 5) close = list.find(r => r.names.some(n => n && norm(n).startsWith(norm(t) + ' '))) || null;
+  }
+  return close && { hit: close, sure: false };
+}
+let impRun = 0;
+async function runImport() {
+  const me = ++impRun, list = candidates(imp.text);
+  imp.rows = null;
+  if (!list.length) { imp.status = 'Cole um texto com os nomes, de preferência um por linha.'; return render(); }
+  imp.status = 'Procurando os títulos…'; render();
+  const rows = new Map(), missing = [];
+  let failed = 0;
+  for (const c of list) {
+    try {
+      const m = await match(c);
+      if (me !== impRun) return;
+      if (!m) { missing.push(c.q); continue; }
+      const x = m.hit.item || await details(m.hit.type, m.hit.id);
+      if (me !== impRun) return;
+      const k = keyOf(x), e = lib[k];
+      const has = e?.status === 'watched' ? 'já assistido' : e?.status === 'want' ? 'já está em Quero ver' : '';
+      if (!rows.has(k)) rows.set(k, { x, has, on: !has && m.sure, sure: m.sure, q: c.q });
+    } catch { failed++; }
+  }
+  imp.rows = [...rows.values()]; imp.missing = missing;
+  imp.status = failed ? `Não deu para procurar ${failed} nomes. Confira a chave e a internet.` : imp.rows.length ? '' : 'Nenhum título reconhecido. Deixe um nome por linha.';
+  render();
+}
+function addImported() {
+  const chosen = imp.rows.filter(r => r.on && !r.has);
+  for (const r of chosen) { const e = entry(r.x); e.status = 'want'; e.item = r.x; e.at = Date.now(); }
+  save('rp.lib', lib);
+  imp = { open: false, text: '', rows: null, status: chosen.length === 1 ? '1 título adicionado.' : `${chosen.length} títulos adicionados.` };
+  render();
+}
+function importPanel() {
+  if (!imp.open) return `<div class="row"><button data-act="import">📥 Importar indicações</button><span class="dim">${esc(imp.status)}</span></div>`;
+  return `<div class="row"><button data-act="import">Fechar importação</button></div>
+  <p class="dim" style="margin-top:8px">No Instagram ou Facebook, copie a legenda ou os nomes indicados e cole aqui, um por linha. Se os nomes só aparecem no vídeo, tire um print e copie o texto da imagem.</p>
+  ${apiKey ? '' : '<p class="note">Na demonstração, só os 16 títulos de exemplo são reconhecidos.</p>'}
+  <textarea id="paste" rows="6" aria-label="Texto com as indicações" placeholder="Ex.:&#10;1. Ruptura&#10;2. Duna: Parte 2">${esc(imp.text)}</textarea>
+  <div class="row"><button data-act="find-titles">Encontrar títulos</button><span class="dim">${esc(imp.status)}</span></div>
+  ${imp.rows?.length ? `<div style="margin-top:10px">${imp.rows.map((r,i) => `<label class="ep"><input type="checkbox" id="imp-${i}" data-imp="${i}" ${r.on ? 'checked' : ''} ${r.has ? 'disabled' : ''}><span><strong>${esc(r.x.title)}</strong> <span class="dim">${r.x.type === 'tv' ? 'Série' : 'Filme'}${r.x.year ? ' · ' + r.x.year : ''}${r.has ? ' · ' + r.has : r.sure ? '' : ` · confira: você escreveu “${esc(r.q)}”`}</span></span></label>`).join('')}</div>
+    <div class="row"><button data-act="add-titles">Adicionar marcados a Quero ver</button></div>` : ''}
+  ${imp.rows && imp.missing.length ? `<p class="dim">Não reconhecidos: ${imp.missing.map(esc).join(' · ')}</p>` : ''}`;
+}
+
 /* ---------- avisos ---------- */
 const names = list => list.map(p => p.name).join(', ');
 // compara o que estava salvo com o dado novo do TMDB e registra o que mudou
@@ -502,6 +581,7 @@ function listScreen(kind) {
   const doing = all.filter(x => x.type === 'tv' && seen(x)), later = all.filter(x => !doing.includes(x));
   const pick = all.find(x => keyOf(x) === picked);
   return `<h1>Quero ver</h1>
+    ${importPanel()}
     ${all.length > 1 ? `<div class="row"><button data-act="draw">🎲 ${pick ? 'Sortear outro' : 'Sortear o que ver'}</button></div>` : ''}
     ${pick ? '<h2>Que tal este?</h2>' + grid([pick]) : ''}
     ${doing.length ? '<h2>Assistindo</h2>' + grid(doing) : ''}
@@ -600,6 +680,9 @@ document.addEventListener('click', ev => {
     picked = keys[Math.floor(Math.random() * keys.length)] || picked;
     render(); $('[data-act=draw]')?.focus();
   }
+  else if (d.act === 'import') { ++impRun; imp.open = !imp.open; imp.status = ''; imp.rows = null; render(); }
+  else if (d.act === 'find-titles') runImport();
+  else if (d.act === 'add-titles') addImported();
   else if (d.act === 'want') toggleWant(current);
   else if (d.act === 'watched') toggleWatched(current);
   else if (d.act === 'key') { apiKey = $('#key').value.trim(); save('rp.key', apiKey); ui.tab = 'rank'; results = null; query = ''; platLogos = {}; for (const k in allTime) delete allTime[k]; loadLogos(); refresh(); checkAlerts(); }
@@ -613,7 +696,7 @@ document.addEventListener('click', ev => {
   }
 });
 document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'find') search($('#q').value); });
-document.addEventListener('input', ev => { if (ev.target.id === 'q') query = ev.target.value; });
+document.addEventListener('input', ev => { if (ev.target.id === 'q') query = ev.target.value; if (ev.target.id === 'paste') imp.text = ev.target.value; });
 // o comentário é salvo enquanto a pessoa digita, sem redesenhar a tela
 document.addEventListener('input', ev => {
   if (ev.target.id !== 'review') return;
@@ -622,6 +705,7 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.id === 'alerts-on') { alertsOn = t.checked; save('rp.alertsOn', alertsOn); render(); $('#alerts-on').focus(); }
+  if (t.dataset.imp) imp.rows[+t.dataset.imp].on = t.checked;
   if (t.dataset.s) { setEpisodes(current, +t.dataset.s, [+t.dataset.e], t.checked); $('#' + t.id)?.focus(); }
 });
 // guarda quais temporadas estão abertas e busca os nomes dos episódios
